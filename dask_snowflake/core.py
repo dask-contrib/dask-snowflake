@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from functools import partial
 from typing import Optional, Sequence
 
@@ -17,6 +18,13 @@ from dask.delayed import delayed
 from dask.utils import parse_bytes
 
 
+def _clean_password(connection_kwargs: dict) -> dict:
+    password = connection_kwargs.get("password")
+    if isinstance(password, str) and password in os.environ:
+        return {**connection_kwargs, "password": os.environ[password]}
+    return connection_kwargs
+
+
 @delayed
 def write_snowflake(
     df: pd.DataFrame,
@@ -24,10 +32,10 @@ def write_snowflake(
     connection_kwargs: dict,
     write_pandas_kwargs: Optional[dict] = None,
 ):
-    connection_kwargs = {
+    connection_kwargs = _clean_password({
         **{"application": dask.config.get("snowflake.partner", "dask")},
         **connection_kwargs,
-    }
+    })
     with snowflake.connector.connect(**connection_kwargs) as conn:
         write_pandas(
             conn=conn,
@@ -46,10 +54,10 @@ def ensure_db_exists(
     name: str,
     connection_kwargs,
 ):
-    connection_kwargs = {
+    connection_kwargs = _clean_password({
         **{"application": dask.config.get("snowflake.partner", "dask")},
         **connection_kwargs,
-    }
+    })
     # NOTE: we have a separate `ensure_db_exists` function in order to use
     # pandas' `to_sql` which will create a table if the requested one doesn't
     # already exist. However, we don't always want to use Snowflake's `pd_writer`
@@ -132,10 +140,10 @@ def _fetch_batches(chunks: list[ArrowResultBatch], arrow_options: dict):
 
 @delayed
 def _fetch_query_batches(query, connection_kwargs, execute_params):
-    connection_kwargs = {
+    connection_kwargs = _clean_password({
         **{"application": dask.config.get("snowflake.partner", "dask")},
         **connection_kwargs,
-    }
+    })
     with snowflake.connector.connect(**connection_kwargs) as conn:
         with conn.cursor() as cur:
             cur.check_can_use_pandas()
